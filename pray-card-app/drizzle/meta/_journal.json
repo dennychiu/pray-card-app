@@ -1,0 +1,62 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796865708210,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796865708210,
+      "tag": "0002_create_applications_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796867539354,
+      "tag": "0003_card_types_and_variants",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796867626446,
+      "tag": "0004_add_practice_column",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796868318542,
+      "tag": "0005_applicant_relation_practices_lunar_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796964095084,
+      "tag": "0006_practice_progress_and_line_binding",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796964668766,
+      "tag": "0007_add_practice_duration_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796964997299,
+      "tag": "0008_admin_sessions_for_line_login",
+      "breakpoints": true
+    }
+  ]
+}

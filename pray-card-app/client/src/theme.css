@@ -1,0 +1,72 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-serif-tc: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f7ead6;
+  --surface: #fffaf0;
+  --surface-2: #f6e3c2;
+  --text: #4a2e1b;
+  --dim: #8a6748;
+  --border: #e3c69c;
+  --accent: #b23a24;
+  --accent-bright: #c94f30;
+  --on-accent: #fff8ec;
+  --gold: #a87c22;
+  --paper: #fffaf0;
+  --ink: #2b211b;
+  --radius: 12px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+  body {
+    font-family: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
+  }
+}
+
+.font-serif-tc {
+  font-family: var(--font-serif-tc);
+}
+
+/* 祈福卡描金雙線框 */
+.card-frame {
+  border: 2px solid var(--gold);
+  outline: 1px solid color-mix(in srgb, var(--gold) 65%, transparent);
+  outline-offset: -8px;
+}
+
+.seal {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.18em;
+}

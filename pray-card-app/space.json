@@ -1,0 +1,8 @@
+{
+  "description": "An online prayer card application website where people can submit a prayer card request and view their prayer card.",
+  "entry": "client/dist/index.html",
+  "name": "線上祈福卡申請網站",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "xian-shang-qi-fu-qia-shen-qing-wang-zhan"
+}
