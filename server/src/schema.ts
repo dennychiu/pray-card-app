@@ -75,6 +75,15 @@ export const STATUSES = ["received", "processing", "completed"] as const;
 export const LINE_CHANNEL_ID: string | null = null;
 
 /**
+ * LIFF ID：前端管理員登入頁拿它初始化 LIFF SDK（liff.init），在 LINE
+ * 內開啟時自動取得 ID Token 完成登入。由 getAuthConfig 回傳給前端，
+ * 不寫死在前端程式碼裡。Muse 平台版保持 null（管理頁顯示「尚未
+ * 接通」、不載入 LIFF SDK，行為不變）；Vercel 版改由環境變數
+ * LINE_LIFF_ID 提供（見 api/_lib/db.ts）。
+ */
+export const LINE_LIFF_ID: string | null = null;
+
+/**
  * 授權管理員的 LINE 帳號清單（LINE userId，如 "Uxxxxxxxx…"）：
  * 只有在這份清單中的 LINE 帳號，通過 ID Token 驗證後才能取得管理員
  * 工作階段、查看後台全部資料。使用者提供授權管理員的 LINE userId 後

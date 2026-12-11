@@ -18,6 +18,7 @@ import {
   CARD_PRACTICES,
   CARD_TYPES,
   LINE_CHANNEL_ID,
+  LINE_LIFF_ID,
   PRACTICE_MODES,
   RANDOM_CARD_TYPES,
   REPENTANCE_OPEN_DAYS,
@@ -215,17 +216,25 @@ async function requireAdmin(adminToken: string) {
 /* ---------------- 各 action 的實作（與平台版同名、同行為） ---------------- */
 
 const handlers = {
-  async getAuthConfig(_args: unknown): Promise<{ liffReady: boolean; adminCount: number }> {
+  async getAuthConfig(
+    _args: unknown,
+  ): Promise<{ liffReady: boolean; liffId: string | null; adminCount: number }> {
     z.object({}).parse(_args ?? {});
     return {
-      liffReady: LINE_CHANNEL_ID != null,
+      // Channel ID（後端驗證用）與 LIFF ID（前端 liff.init 用）都設定
+      // 好才算接通；缺任一支，管理頁維持顯示「尚未接通」。
+      liffReady: LINE_CHANNEL_ID != null && LINE_LIFF_ID != null,
+      liffId: LINE_LIFF_ID,
       adminCount: ADMIN_LINE_USER_IDS.length,
     };
   },
 
   async verifyLineAdmin(
     rawArgs: unknown,
-  ): Promise<{ token: string; displayName: string | null }> {
+  ): Promise<
+    | { authorized: true; token: string; displayName: string | null }
+    | { authorized: false; lineUserId: string; displayName: string | null }
+  > {
     const args = z
       .object({ idToken: z.string().trim().min(1, "缺少 LINE ID Token").max(4096) })
       .parse(rawArgs);
@@ -266,11 +275,13 @@ const handlers = {
     ) {
       throw new Error("LINE 登入驗證失敗：ID Token 無效或已過期，請重新登入後再試。");
     }
+    const displayName = typeof payload.name === "string" ? payload.name : null;
     if (!ADMIN_LINE_USER_IDS.includes(lineUserId)) {
-      throw new Error("這個 LINE 帳號不在授權管理員清單中，無法進入後台。");
+      // ID Token 已驗證通過，帳號身分確定；把 userId 回給登入頁顯示，
+      // 管理員本人可複製去加入授權清單，不必再猜自己的 userId。
+      return { authorized: false, lineUserId, displayName };
     }
     const token = `${globalThis.crypto.randomUUID()}${globalThis.crypto.randomUUID()}`;
-    const displayName = typeof payload.name === "string" ? payload.name : null;
     const now = new Date();
     const db = getDb();
     await db.insert(adminSessions).values({
@@ -280,7 +291,7 @@ const handlers = {
       createdAt: now,
       expiresAt: new Date(now.getTime() + ADMIN_SESSION_TTL_MS),
     });
-    return { token, displayName };
+    return { authorized: true, token, displayName };
   },
 
   async adminSessionStatus(

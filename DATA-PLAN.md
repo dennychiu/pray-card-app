@@ -84,3 +84,10 @@ The user uploaded 9 real card images in chat; they are copied into `client/src/a
 - 生日祈福卡月份欄（2026-12-10 補）：第三行「農曆 ＿ 月份壽星」的空位（量測 x 60.8–67.0%、y 63.3–67.5%）印受理日農曆月份，`App.tsx` 的 `monthSlot`（left 60.4、top 61.8、width 6.8、height 7.2，同姓名金色 #95712c）。月份一律用阿拉伯數字：伺服器 `taipeiLunarDateLabel` 改用 `getMonth()` 絕對值產生「農曆11月初二」，不再用冬月／臘月等月名；早期已存成傳統月名的紀錄，前端 `displayLunarDate`／`lunarMonthNumber` 顯示時轉成數字。預覽時月份欄用瀏覽器內建中國農曆（Intl ca-chinese、Asia/Taipei）取今天的月份數字。
 - 下載圖片（2026-12-10 補）：卡面姓名／月份是疊在原圖上的文字，長按原圖下載只會存到原始卡圖。故正式卡片（有申請編號）加「下載祈福卡圖片」按鈕，用 canvas 依同一個 nameSlot／monthSlot 座標把原圖、姓名、月份合成一張 PNG 下載；無圖稿的程式卡面則依版面資訊畫成 PNG。
 - 合成圖顯示與下載修正（2026-12-10 再補）：使用者回報下載按鍵在 iPhone 上按了沒反應（舊作法只靠程式觸發 `<a download>`，在 App 內嵌瀏覽器會被擋下）。改版後：(1) 預覽、成功畫面、查詢結果顯示的卡片本身改用 `ComposedCardImage` 元件——先以 canvas 合成（姓名、生日卡月份燒進圖裡）再以單一 `<img>`（blob URL）顯示，長按儲存存下的就是有姓名的那張；合成中先顯示原疊字版卡面當後備。故亡親友／地藏王菩薩兩張無圖稿卡也統一改用 canvas 合成圖顯示（不再用 DOM 程式卡面）。(2) 下載按鈕改三段式 `presentCardImage`：先試 Web Share API 傳檔案（iOS 分享面板可「儲存影像」）、桌面瀏覽器走 `<a download>`、都不行時顯示明確提示請使用者長按卡片圖片儲存，保證按下去一定有回應。
+
+## 管理員 LIFF 自動登入（2026-12-11 補）
+
+- 前端管理登入頁接上官方 LIFF SDK（LINE CDN script `https://static.line-scdn.net/liff/edge/2/sdk.js`，只有接通且進管理頁才載入；不用 npm `@line/liff`，其 bundle 含 eval() 會被 Muse 平台封閉打包拒絕）：LIFF ID 由後端 `getAuthConfig` 回傳（Vercel 環境變數 `LINE_LIFF_ID`，不寫死前端；Muse 平台版 `LINE_LIFF_ID` 保持 null、顯示尚未接通、行為不變）。`liffReady` 改為 Channel ID 與 LIFF ID 都設定才為 true。
+- 在 LINE 內開啟（`liff.isInClient()`）：`liff.init` 後未登入先 `liff.login()`，已登入取 `liff.getIDToken()` 呼叫 `verifyLineAdmin` 自動完成登入；主動登出後不立刻自動登入回去（等使用者按「使用 LINE 登入」）。不在 LINE 內開啟：顯示引導說明與 LIFF 連結 `https://liff.line.me/<LIFF ID>?tab=manage`（可複製；`?tab=manage` 讓開啟後直接落在管理登入頁，前端 `initialTab()` 認 `tab` 與 `liff.state` 兩種參數形式）。
+- `verifyLineAdmin`（平台版與 Vercel 版同步）回傳改為判別聯合：授權通過 `{authorized:true, token, displayName}`；ID Token 驗證通過但不在授權清單 `{authorized:false, lineUserId, displayName}`，登入頁直接顯示該 userId 並提供複製（供加入 `ADMIN_LINE_USER_IDS`），不再只丟錯誤訊息。手動貼 ID Token 保留為備用，走同一支 action、同樣顯示 userId。
+- 部署文件同步：DEPLOY.md 第 6 步與環境變數表、`.env.example` 新增 `LINE_LIFF_ID`（Scopes 需勾 openid＋profile）。

@@ -84,14 +84,22 @@ export const STATUSES = ["received", "processing", "completed"] as const;
 /* ---------------- 授權：管理員 LINE 登入（環境變數版） ---------------- */
 
 /**
- * LINE Login 的 Channel ID 與授權管理員清單改由環境變數提供（Vercel
- * 專案設定 → Environment Variables），不再寫死在程式碼裡：
+ * LINE Login 的 Channel ID、LIFF ID 與授權管理員清單改由環境變數
+ * 提供（Vercel 專案設定 → Environment Variables），不再寫死在程式
+ * 碼裡：
  * - LINE_CHANNEL_ID：新 LIFF 所屬 Login Channel 的 Channel ID。
+ * - LINE_LIFF_ID：LIFF ID（如 1234567890-AbCdEfGh），由 getAuthConfig
+ *   回傳給前端做 liff.init，不寫死在前端程式碼裡。
  * - ADMIN_LINE_USER_IDS：授權管理員的 LINE userId，多個以逗號分隔。
- * 兩者未設定時行為與目前相同：登入未接通、沒有任何帳號能進後台。
+ * Channel ID 或 LIFF ID 任一未設定時：管理頁顯示登入未接通、沒有
+ * 任何帳號能進後台。
  */
 export const LINE_CHANNEL_ID: string | null = process.env.LINE_CHANNEL_ID?.trim()
   ? process.env.LINE_CHANNEL_ID.trim()
+  : null;
+
+export const LINE_LIFF_ID: string | null = process.env.LINE_LIFF_ID?.trim()
+  ? process.env.LINE_LIFF_ID.trim()
   : null;
 
 export const ADMIN_LINE_USER_IDS: readonly string[] = (process.env.ADMIN_LINE_USER_IDS ?? "")

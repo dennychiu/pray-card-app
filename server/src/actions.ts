@@ -198,6 +198,25 @@ async function requireAdmin(ctx: Ctx, adminToken: string) {
   return session;
 }
 
+/**
+ * 管理員 LINE 登入的結果：授權通過回工作階段 token；ID Token 驗證
+ * 通過但帳號不在授權管理員清單中時，回該帳號已驗證的 LINE userId，
+ * 讓登入頁直接顯示（供複製去加入授權清單），而不是只丟錯誤訊息。
+ * userId 只回給剛以該帳號完成 LINE 登入的人本人。
+ */
+const verifyLineAdminResponse = z.union([
+  z.object({
+    authorized: z.literal(true),
+    token: z.string(),
+    displayName: z.string().nullable(),
+  }),
+  z.object({
+    authorized: z.literal(false),
+    lineUserId: z.string(),
+    displayName: z.string().nullable(),
+  }),
+]);
+
 const submitResponse = z.object({
   code: z.string(),
   id: z.number(),
@@ -210,27 +229,38 @@ const submitResponse = z.object({
 
 export const Actions = {
   getAuthConfig: defineAction({
-    description: "取得登入接通狀態（唯讀）：LINE 登入是否已設定 Channel ID、授權管理員人數，供管理頁登入區顯示「等 LIFF 接通」或登入表單。",
+    description: "取得登入接通狀態（唯讀）：LINE 登入是否已設定 Channel ID 與 LIFF ID、LIFF ID 本身（供前端 liff.init，未設定為 null）、授權管理員人數，供管理頁登入區顯示「等 LIFF 接通」或 LIFF 自動登入。",
     request: z.object({}),
-    response: z.object({ liffReady: z.boolean(), adminCount: z.number() }),
-    async handler(): Promise<{ liffReady: boolean; adminCount: number }> {
+    response: z.object({
+      liffReady: z.boolean(),
+      liffId: z.string().nullable(),
+      adminCount: z.number(),
+    }),
+    async handler(): Promise<{
+      liffReady: boolean;
+      liffId: string | null;
+      adminCount: number;
+    }> {
       return {
-        liffReady: schema.LINE_CHANNEL_ID != null,
+        // Channel ID（後端驗證用）與 LIFF ID（前端初始化用）都設定好，
+        // 才算接通；缺任一支，管理頁維持顯示「尚未接通」。
+        liffReady: schema.LINE_CHANNEL_ID != null && schema.LINE_LIFF_ID != null,
+        liffId: schema.LINE_LIFF_ID,
         adminCount: schema.ADMIN_LINE_USER_IDS.length,
       };
     },
   }),
 
   verifyLineAdmin: defineAction({
-    description: "管理員 LINE 登入：向 LINE 官方端點驗證 ID Token（簽發者、Channel ID、效期），再比對授權管理員 LINE 帳號清單，通過才建立登入工作階段並回傳 token；Channel ID 未設定（LIFF 未接通）時直接回報未接通。",
+    description: "管理員 LINE 登入：向 LINE 官方端點驗證 ID Token（簽發者、Channel ID、效期），再比對授權管理員 LINE 帳號清單，通過才建立登入工作階段並回傳 token；帳號不在授權清單中時回傳該帳號的 LINE userId 供登入頁顯示複製；Channel ID 未設定（LIFF 未接通）時直接回報未接通。",
     request: z.object({
       idToken: z.string().trim().min(1, "缺少 LINE ID Token").max(4096),
     }),
-    response: z.object({ token: z.string(), displayName: z.string().nullable() }),
+    response: verifyLineAdminResponse,
     async handler(
       ctx,
       args,
-    ): Promise<{ token: string; displayName: string | null }> {
+    ): Promise<z.infer<typeof verifyLineAdminResponse>> {
       const channelId = schema.LINE_CHANNEL_ID;
       if (!channelId) {
         throw new Error(
@@ -272,11 +302,13 @@ export const Actions = {
           "LINE 登入驗證失敗：ID Token 無效或已過期，請重新登入後再試。",
         );
       }
+      const displayName = typeof payload.name === "string" ? payload.name : null;
       if (!schema.ADMIN_LINE_USER_IDS.includes(lineUserId)) {
-        throw new Error("這個 LINE 帳號不在授權管理員清單中，無法進入後台。");
+        // ID Token 已驗證通過，帳號身分確定；把 userId 回給登入頁顯示，
+        // 管理員本人可複製去加入授權清單，不必再猜自己的 userId。
+        return { authorized: false, lineUserId, displayName };
       }
       const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
-      const displayName = typeof payload.name === "string" ? payload.name : null;
       const now = new Date();
       const db = ctx.db<typeof schema>();
       await db.insert(schema.adminSessions).values({
@@ -286,7 +318,7 @@ export const Actions = {
         createdAt: now,
         expiresAt: new Date(now.getTime() + schema.ADMIN_SESSION_TTL_MS),
       });
-      return { token, displayName };
+      return { authorized: true, token, displayName };
     },
   }),
 

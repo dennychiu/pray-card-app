@@ -331,8 +331,31 @@ const STATUS_LABEL: Record<Status, string> = {
 
 type Tab = "apply" | "lookup" | "manage";
 
+/**
+ * 初始分頁：LIFF 連結可帶 ?tab=manage，讓管理員用 LINE 開啟後直接
+ * 落在管理登入頁自動登入。LIFF 轉址前參數可能包在 liff.state 裡，
+ * 兩種都認；沒有參數時維持預設的申請頁。
+ */
+function initialTab(): Tab {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    let tab = params.get("tab");
+    if (!tab) {
+      const state = params.get("liff.state");
+      if (state) {
+        const query = state.includes("?") ? state.slice(state.indexOf("?") + 1) : state;
+        tab = new URLSearchParams(query).get("tab");
+      }
+    }
+    if (tab === "manage" || tab === "lookup" || tab === "apply") return tab;
+  } catch {
+    // 網址參數讀不到時用預設分頁。
+  }
+  return "apply";
+}
+
 export function App() {
-  const [tab, setTab] = useState<Tab>("apply");
+  const [tab, setTab] = useState<Tab>(() => initialTab());
 
   return (
     <div className="min-h-screen bg-[var(--bg)]">
@@ -1975,31 +1998,198 @@ function storeAdminToken(token: string | null) {
 /**
  * 管理員登入閘門：後台（申請清單、後台統計、小秘書、匯出 Excel）只有授權
  * 管理員能看。管理員以 LINE 登入，伺服器驗證 ID Token 並比對授權管理員
- * 清單後才發給工作階段。LIFF 尚未接通（Channel ID 未設定）時，這裡顯示
- * 等待接通的狀態，不假裝已經可以登入，後台維持上鎖、不顯示任何資料。
+ * 清單後才發給工作階段。
+ *
+ * LIFF 自動登入：LIFF ID 由後端 getAuthConfig 回傳（環境變數
+ * LINE_LIFF_ID），不寫死在前端。在 LINE 內開啟時，載入 LIFF SDK 做
+ * liff.init、自動取得 ID Token 呼叫 verifyLineAdmin 完成登入；不在
+ * LINE 內開啟時，顯示引導用 LINE 開啟 LIFF 連結的說明。帳號不在授權
+ * 清單中時，頁面直接顯示該帳號的 LINE userId 供複製加入清單。手動貼
+ * ID Token 的欄位保留為備用。LIFF 尚未接通（後端未設定 LIFF ID 或
+ * Channel ID）時，顯示等待接通的狀態、不載入 LIFF SDK，後台維持上鎖。
  */
+/**
+ * LIFF SDK 以 LINE 官方 CDN script 載入（不用 npm 套件：@line/liff
+ * 的 bundle 含 eval()，Muse 平台的封閉打包會拒絕）。只有後端已設定
+ * LIFF ID、且進到管理登入頁時才載入；Muse 平台版 LIFF ID 為 null，
+ * 永遠不會載入這支 script，行為不變。
+ */
+interface LiffSdk {
+  init(config: { liffId: string }): Promise<void>;
+  isInClient(): boolean;
+  isLoggedIn(): boolean;
+  login(): void;
+  logout(): void;
+  getIDToken(): string | null;
+}
+
+declare global {
+  interface Window {
+    liff?: LiffSdk;
+  }
+}
+
+let liffSdkPromise: Promise<LiffSdk> | null = null;
+
+function loadLiffSdk(): Promise<LiffSdk> {
+  if (window.liff) return Promise.resolve(window.liff);
+  liffSdkPromise ??= new Promise<LiffSdk>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://static.line-scdn.net/liff/edge/2/sdk.js";
+    script.async = true;
+    script.onload = () => {
+      if (window.liff) resolve(window.liff);
+      else {
+        liffSdkPromise = null;
+        reject(new Error("LIFF SDK 載入失敗"));
+      }
+    };
+    script.onerror = () => {
+      liffSdkPromise = null;
+      script.remove();
+      reject(new Error("LIFF SDK 載入失敗"));
+    };
+    document.head.appendChild(script);
+  });
+  return liffSdkPromise;
+}
+
+type LiffPhase = "idle" | "checking" | "external" | "verifying" | "unauthorized" | "error";
+
 function AdminLoginGate({
   liffReady,
+  liffId,
   adminCount,
   sessionExpired,
+  suppressAutoLogin,
   onAuthed,
 }: {
   liffReady: boolean;
+  liffId: string | null;
   adminCount: number;
   sessionExpired: boolean;
+  /** 管理員剛主動登出時為 true：不要立刻自動登入回去，等他按登入鈕。 */
+  suppressAutoLogin: boolean;
   onAuthed: (token: string) => void;
 }) {
   const [idTokenInput, setIdTokenInput] = useState("");
   const [failMsg, setFailMsg] = useState("");
+  const [autoFailMsg, setAutoFailMsg] = useState("");
+  const [phase, setPhase] = useState<LiffPhase>(suppressAutoLogin ? "idle" : "checking");
+  const [unauthorized, setUnauthorized] = useState<{
+    lineUserId: string;
+    displayName: string | null;
+    source: "auto" | "manual";
+  } | null>(null);
+  const [copiedWhat, setCopiedWhat] = useState<string | null>(null);
+  const liffRef = useRef<LiffSdk | null>(null);
+  const liffInitializedRef = useRef(false);
+  const autoStartedRef = useRef(false);
+  const unauthorizedRef = useRef<HTMLDivElement | null>(null);
 
   const verify = useMutation({
-    mutationFn: async () => await api.verifyLineAdmin({ idToken: idTokenInput.trim() }),
-    onSuccess: (res) => {
+    mutationFn: async (args: { idToken: string; source: "auto" | "manual" }) =>
+      await api.verifyLineAdmin({ idToken: args.idToken }),
+    onSuccess: (res, args) => {
       setFailMsg("");
-      onAuthed(res.token);
+      setAutoFailMsg("");
+      if (res.authorized) {
+        setUnauthorized(null);
+        onAuthed(res.token);
+      } else {
+        // 帳號身分已驗證、只是不在授權清單：直接把 userId 顯示出來供複製。
+        setUnauthorized({
+          lineUserId: res.lineUserId,
+          displayName: res.displayName,
+          source: args.source,
+        });
+        setPhase("unauthorized");
+      }
     },
-    onError: (error) => setFailMsg(error.message),
+    onError: (error, args) => {
+      if (args.source === "auto") {
+        setAutoFailMsg(error.message);
+        setPhase("error");
+      } else {
+        setFailMsg(error.message);
+      }
+    },
   });
+  const verifyMutate = verify.mutate;
+
+  /**
+   * LIFF 自動登入流程：載入 SDK → liff.init（用後端給的 LIFF ID）→
+   * 在 LINE 內才繼續（不在 LINE 內改顯示引導說明）→ 未登入先
+   * liff.login() → 取 ID Token 交給後端驗證。
+   * forceRelogin 用於憑證失效時：先登出再重新登入，換一張新憑證。
+   */
+  const startLiffLogin = async (forceRelogin = false) => {
+    if (!liffId) return;
+    setPhase("checking");
+    setAutoFailMsg("");
+    setUnauthorized(null);
+    try {
+      const liff = liffRef.current ?? (await loadLiffSdk());
+      liffRef.current = liff;
+      if (!liffInitializedRef.current) {
+        await liff.init({ liffId });
+        liffInitializedRef.current = true;
+      }
+      if (!liff.isInClient()) {
+        setPhase("external");
+        return;
+      }
+      if (forceRelogin && liff.isLoggedIn()) liff.logout();
+      if (!liff.isLoggedIn()) {
+        setPhase("verifying");
+        liff.login();
+        return;
+      }
+      const idToken = liff.getIDToken();
+      if (!idToken) {
+        setAutoFailMsg(
+          "LINE 沒有提供登入憑證（ID Token）。請確認 LIFF 的 Scopes 有勾選 openid，或改用下方備用方式。",
+        );
+        setPhase("error");
+        return;
+      }
+      setPhase("verifying");
+      verifyMutate({ idToken, source: "auto" });
+    } catch {
+      setAutoFailMsg(
+        "LIFF 初始化失敗。請確認是在 LINE 裡開啟本頁、網路正常後再試一次，或改用下方備用方式。",
+      );
+      setPhase("error");
+    }
+  };
+
+  // 進入管理登入頁就自動嘗試 LIFF 登入（接通時才跑；剛登出時等使用者按鈕）。
+  useEffect(() => {
+    if (!liffReady || !liffId || suppressAutoLogin || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    void startLiffLogin();
+    // startLiffLogin 只在首次進入時自動執行一次，重試由按鈕觸發。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liffReady, liffId, suppressAutoLogin]);
+
+  // 未授權面板出現時捲到它，讓 userId 一眼就看到。
+  useEffect(() => {
+    if (phase === "unauthorized") {
+      unauthorizedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [phase]);
+
+  const copyText = async (what: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedWhat(what);
+    } catch {
+      // 剪貼簿不可用時，退回提示長按／選取複製（文字本身都可選取）。
+      setCopiedWhat(null);
+    }
+  };
+
+  const liffUrl = liffId ? `https://liff.line.me/${liffId}?tab=manage` : null;
 
   return (
     <section className="mx-auto mt-8 max-w-xl" aria-label="管理員登入">
@@ -2014,12 +2204,13 @@ function AdminLoginGate({
             登入已失效，請重新登入。
           </p>
         )}
-        {!liffReady ? (
+        {!liffReady || !liffId || !liffUrl ? (
           <div className="mt-6 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-4">
             <p className="text-sm font-bold">LINE 登入尚未接通</p>
             <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
-              等新的 LIFF 做好、提供 LIFF ID 與 Channel ID 並完成設定後，管理員即可在此用
-              LINE 登入。在接通之前，後台維持上鎖，不會顯示任何申請資料、統計或匯出功能。
+              後端尚未設定 LIFF ID 或 Channel ID。等 LIFF 做好、在 Vercel 環境變數填入
+              LINE_LIFF_ID 與 LINE_CHANNEL_ID 並重新部署後，管理員即可在此用 LINE
+              自動登入。在接通之前，後台維持上鎖，不會顯示任何申請資料、統計或匯出功能。
             </p>
             <button
               type="button"
@@ -2030,42 +2221,167 @@ function AdminLoginGate({
             </button>
           </div>
         ) : (
-          <form
-            className="mt-6"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (idTokenInput.trim()) verify.mutate();
-            }}
-          >
-            <p className="text-sm leading-relaxed text-[var(--dim)]">
-              目前授權管理員共 {adminCount} 位。LIFF 頁面接通後會自動帶入 LINE
-              登入憑證完成登入；在此之前，可將 LINE 登入取得的 ID Token 貼到下方驗證。
+          <>
+            <p className="mt-4 text-sm leading-relaxed text-[var(--dim)]">
+              目前授權管理員共 {adminCount} 位。
             </p>
-            <label htmlFor="lineIdToken" className="mb-1.5 mt-4 block text-sm font-medium">
-              LINE ID Token
-            </label>
-            <textarea
-              {...FIELDS.verifyLineAdmin.idToken}
-              id="lineIdToken"
-              rows={3}
-              value={idTokenInput}
-              onChange={(e) => setIdTokenInput(e.target.value)}
-              placeholder="貼上 LINE 登入取得的 ID Token"
-              className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[#b09468] focus:border-[var(--gold)] focus:outline-none"
-            />
-            {failMsg && (
-              <p role="alert" className="mt-2 text-sm text-[#b23a24]">
-                {failMsg}
+
+            {phase === "checking" && (
+              <p className="mt-4 rounded-[8px] bg-[var(--surface-2)] px-4 py-3 text-sm" role="status">
+                正在確認 LINE 登入狀態…
               </p>
             )}
-            <button
-              type="submit"
-              disabled={verify.isPending || !idTokenInput.trim()}
-              className="mt-4 w-full rounded-full bg-[#06c755] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+
+            {phase === "verifying" && (
+              <p className="mt-4 rounded-[8px] bg-[var(--surface-2)] px-4 py-3 text-sm" role="status">
+                已在 LINE 中開啟，正在自動登入驗證…
+              </p>
+            )}
+
+            {phase === "idle" && (
+              <div className="mt-4">
+                <p className="text-sm leading-relaxed text-[var(--dim)]">
+                  您已登出。點下方按鈕，即可以 LINE 重新登入。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void startLiffLogin()}
+                  className="mt-3 w-full rounded-full bg-[#06c755] px-5 py-2.5 text-sm font-bold text-white"
+                >
+                  使用 LINE 登入
+                </button>
+              </div>
+            )}
+
+            {phase === "external" && (
+              <div className="mt-4 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-4">
+                <p className="text-sm font-bold">請用 LINE 開啟這個頁面</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+                  管理員自動登入需要在 LINE 裡開啟。點下方按鈕用 LINE 開啟 LIFF
+                  連結，開啟後會直接進到管理登入並自動完成登入；也可以把連結複製下來，傳到
+                  LINE 裡再點開。
+                </p>
+                <a
+                  href={liffUrl}
+                  className="mt-4 flex min-h-9 w-full items-center justify-center rounded-full bg-[#06c755] px-5 py-2.5 text-sm font-bold text-white"
+                >
+                  用 LINE 開啟
+                </a>
+                <p className="mt-3 break-all rounded-[8px] bg-[var(--surface)] px-3 py-2 text-xs leading-relaxed text-[var(--dim)] select-all">
+                  {liffUrl}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void copyText("liffUrl", liffUrl)}
+                  className="mt-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-sm text-[var(--dim)]"
+                >
+                  {copiedWhat === "liffUrl" ? "已複製連結" : "複製 LIFF 連結"}
+                </button>
+              </div>
+            )}
+
+            {phase === "unauthorized" && unauthorized && (
+              <div
+                ref={unauthorizedRef}
+                role="alert"
+                className="mt-4 rounded-[8px] border border-[#e0b4a8] bg-[#fdf0ec] px-4 py-4"
+              >
+                <p className="text-sm font-bold text-[#b23a24]">
+                  這個 LINE 帳號還不在授權管理員清單中
+                  {unauthorized.displayName ? `（${unauthorized.displayName}）` : ""}
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+                  您的 LINE 身分已驗證通過，只是還沒被授權。下面是這個帳號的 LINE
+                  userId，複製後提供給管理者，加入授權清單（環境變數
+                  ADMIN_LINE_USER_IDS）並重新部署，再重新開啟本頁即可自動登入。
+                </p>
+                <p className="mt-3 text-xs font-medium text-[var(--dim)]">您的 LINE userId</p>
+                <p className="mt-1 break-all rounded-[8px] bg-white px-3 py-2 font-mono text-sm font-bold text-[var(--text)] select-all">
+                  {unauthorized.lineUserId}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyText("userId", unauthorized.lineUserId)}
+                    className="rounded-full bg-[var(--accent)] px-4 py-1.5 text-sm font-medium text-[var(--on-accent)]"
+                  >
+                    {copiedWhat === "userId" ? "已複製 userId" : "複製 userId"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (unauthorized.source === "manual" && idTokenInput.trim()) {
+                        verify.mutate({ idToken: idTokenInput.trim(), source: "manual" });
+                      } else {
+                        void startLiffLogin();
+                      }
+                    }}
+                    disabled={verify.isPending}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-sm text-[var(--dim)] disabled:opacity-60"
+                  >
+                    已加入清單，重新驗證
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {phase === "error" && (
+              <div role="alert" className="mt-4 rounded-[8px] bg-[var(--surface-2)] px-4 py-4">
+                <p className="text-sm font-medium text-[#b23a24]">
+                  {autoFailMsg || "LINE 自動登入失敗，請再試一次。"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void startLiffLogin(true)}
+                  disabled={verify.isPending}
+                  className="mt-3 w-full rounded-full bg-[#06c755] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                >
+                  重新以 LINE 登入
+                </button>
+              </div>
+            )}
+
+            <form
+              className="mt-6 border-t border-[var(--border)] pt-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const idToken = idTokenInput.trim();
+                if (idToken) {
+                  setFailMsg("");
+                  verify.mutate({ idToken, source: "manual" });
+                }
+              }}
             >
-              {verify.isPending ? "驗證中…" : "驗證並登入"}
-            </button>
-          </form>
+              <p className="text-sm font-bold">備用方式：手動貼上 ID Token</p>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+                自動登入無法使用時，可將 LINE 登入取得的 ID Token 貼到下方驗證。
+              </p>
+              <label htmlFor="lineIdToken" className="mb-1.5 mt-4 block text-sm font-medium">
+                LINE ID Token
+              </label>
+              <textarea
+                {...FIELDS.verifyLineAdmin.idToken}
+                id="lineIdToken"
+                rows={3}
+                value={idTokenInput}
+                onChange={(e) => setIdTokenInput(e.target.value)}
+                placeholder="貼上 LINE 登入取得的 ID Token"
+                className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] placeholder:text-[#b09468] focus:border-[var(--gold)] focus:outline-none"
+              />
+              {failMsg && (
+                <p role="alert" className="mt-2 text-sm text-[#b23a24]">
+                  {failMsg}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={verify.isPending || !idTokenInput.trim()}
+                className="mt-4 w-full rounded-full border border-[#06c755] px-5 py-2.5 text-sm font-bold text-[#049a44] disabled:opacity-60"
+              >
+                {verify.isPending ? "驗證中…" : "驗證並登入"}
+              </button>
+            </form>
+          </>
         )}
       </div>
     </section>
@@ -2078,6 +2394,8 @@ function ManageSection() {
   const queryClient = useQueryClient();
   const [adminToken, setAdminToken] = useState<string | null>(() => loadAdminToken());
   const [sessionExpired, setSessionExpired] = useState(false);
+  // 管理員主動登出後，先不要讓 LIFF 立刻自動登入回去。
+  const [justLoggedOut, setJustLoggedOut] = useState(false);
   const [manageView, setManageView] = useState<"list" | "secretary">("list");
   const [failMsg, setFailMsg] = useState("");
   const [exportMsg, setExportMsg] = useState("");
@@ -2108,6 +2426,7 @@ function ManageSection() {
     storeAdminToken(token);
     setAdminToken(token);
     setSessionExpired(false);
+    setJustLoggedOut(false);
   };
 
   const logout = useMutation({
@@ -2115,6 +2434,7 @@ function ManageSection() {
     onSettled: () => {
       storeAdminToken(null);
       setAdminToken(null);
+      setJustLoggedOut(true);
       setManageView("list");
       queryClient.removeQueries({ queryKey: ["applications"] });
       queryClient.removeQueries({ queryKey: ["adminStats"] });
@@ -2163,14 +2483,16 @@ function ManageSection() {
 
   // 尚未通過管理員授權：一律只顯示登入閘門，不載入、不顯示任何後台資料。
   if (!authenticated) {
-    if (adminToken != null && sessionStatus.isPending) {
+    if ((adminToken != null && sessionStatus.isPending) || authConfig.isPending) {
       return <p className="mt-8 text-center text-sm text-[var(--dim)]">正在確認管理員登入狀態…</p>;
     }
     return (
       <AdminLoginGate
         liffReady={authConfig.data?.liffReady ?? false}
+        liffId={authConfig.data?.liffId ?? null}
         adminCount={authConfig.data?.adminCount ?? 0}
         sessionExpired={sessionExpired}
+        suppressAutoLogin={justLoggedOut}
         onAuthed={handleAuthed}
       />
     );

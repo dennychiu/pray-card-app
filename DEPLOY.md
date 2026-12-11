@@ -51,6 +51,7 @@
    |---|---|---|
    | `DATABASE_URL` | 第 2 步複製的 Neon pooled 連線字串 | **必填，現在就加** |
    | `LINE_CHANNEL_ID` | 新 LIFF 所屬 LINE Login Channel 的 Channel ID | 之後 LIFF 做好再加 |
+   | `LINE_LIFF_ID` | LIFF ID（如 `1234567890-AbCdEfGh`；前端以此初始化 LIFF SDK 自動登入） | 之後 LIFF 做好再加 |
    | `ADMIN_LINE_USER_IDS` | 授權管理員的 LINE userId（U 開頭；多人以逗號分隔） | 之後 LIFF 做好再加 |
 
 4. 按 **Deploy**，等建置完成（約 1–3 分鐘），Vercel 會給你網址：`https://<專案名稱>.vercel.app`。
@@ -83,10 +84,11 @@
 
 ## 第 6 步：LIFF 做好後接通管理員 LINE 登入
 
-1. 在 LINE Developers 建立 LIFF，**Endpoint URL 填 `https://<專案名稱>.vercel.app`**。
-2. 把 LIFF 所屬 Login Channel 的 **Channel ID** 與**你自己的 LINE userId**，到 Vercel 專案 **Settings → Environment Variables** 填入 `LINE_CHANNEL_ID`、`ADMIN_LINE_USER_IDS`（Production）。
-3. 到 Vercel 專案 **Deployments** 頁，對最新一筆部署按 **Redeploy**（環境變數要重新部署才會生效）。
-4. 重新打開網站進管理頁：登入區會從「LINE 登入尚未接通」變成可以登入；只有清單內的 LINE 帳號能進後台，居士一樣只能用申請編號看自己那一筆。
+1. 在 LINE Developers 建立 LIFF，**Endpoint URL 填 `https://<專案名稱>.vercel.app`**，**Scopes 勾選 `openid` 與 `profile`**（沒有 openid 就拿不到 ID Token，無法自動登入）。
+2. 到 Vercel 專案 **Settings → Environment Variables**（Production＋Preview）填入 `LINE_CHANNEL_ID`（Login Channel 的 Channel ID）與 `LINE_LIFF_ID`（LIFF ID），再到 **Deployments** 對最新一筆按 **Redeploy**（環境變數要重新部署才會生效）。兩支缺任一支，管理頁都會顯示「LINE 登入尚未接通」。
+3. 用 LINE 開啟 LIFF 連結 `https://liff.line.me/<LIFF ID>?tab=manage`：會直接進到管理登入頁並自動以 LINE 登入驗證。若你的帳號還不在授權清單，頁面會直接顯示你的 **LINE userId**（U 開頭）並可一鍵複製——不必再去別處找。
+4. 把複製到的 userId 填入 Vercel 環境變數 `ADMIN_LINE_USER_IDS`（多人以逗號分隔），Redeploy 後重新用 LINE 開啟上面的連結，即可自動登入後台。只有清單內的 LINE 帳號能進後台，居士一樣只能用申請編號看自己那一筆。
+5. 不在 LINE 裡開啟網站進管理頁時，頁面會顯示引導說明與 LIFF 連結（可複製傳到 LINE 裡點開）；手動貼 ID Token 的欄位保留為備用。
 
 ## 日後更新網站
 
