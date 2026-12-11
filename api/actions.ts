@@ -13,7 +13,11 @@
  * 資料庫連線只從環境變數 DATABASE_URL 讀取（見 api/_lib/db.ts）。
  */
 import { ZodError } from "zod";
-import { handleAction } from "./_lib/handlers";
+// 相對 import 一律帶 .js 副檔名：Vercel 以 Node ESM 執行編譯後的
+// actions.js，無副檔名的 "./_lib/handlers" 解析不到，會在載入時就
+// ERR_MODULE_NOT_FOUND（整個 function 回 500）。TypeScript 在
+// moduleResolution: bundler 下會把 .js 對應回同名 .ts 原始檔。
+import { handleAction } from "./_lib/handlers.js";
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

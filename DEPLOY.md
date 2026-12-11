@@ -3,7 +3,7 @@
 本專案已改成可部署到 Vercel 的結構，帳號請自己開、部署請自己按（本文件只帶你一步步做）：
 
 - **前端**：同一個 React 前端，Vercel 以專用腳本 `client/build.vercel.mjs` 建置（SDK 的 buildClient 只准 Muse 平台呼叫，無法在 Vercel 上跑；本腳本以相同的 Bun.build 設定自行打包），輸出 `client/dist`，由 Vercel 當靜態網站供應。Muse 平台版仍走原來的 `client/build.mjs`，功能不受影響。
-- **後端**：`api/actions.ts` 是 Vercel Serverless Function。前端（`client/src/api.ts`）會依所在路徑判斷環境：在 Vercel（根目錄）直接呼叫 POST `/api/actions` 連到這個 function；在 Muse 平台（`/spaces/v2/…` 路徑）才用平台的 `./actions`，兩邊通訊格式相同（`{action, args}` → `{data}`）。`vercel.json` 另保留 `/actions` → `/api/actions` 的 rewrite 作為後備，建置指令與輸出目錄都設定好了。
+- **後端**：`api/actions.ts` 是 Vercel Serverless Function。注意：`api/` 內的相對 import 一律要帶 `.js` 副檔名（`./_lib/handlers.js`、`./db.js`）——Vercel 以 Node ESM 執行編譯後的 JS，無副檔名會在載入時 `ERR_MODULE_NOT_FOUND`、整個 function 回 500（2026-12-11 首次部署就踩到，已修復並以本機 Node 實測載入＋呼叫通過）。前端（`client/src/api.ts`）會依所在路徑判斷環境：在 Vercel（根目錄）直接呼叫 POST `/api/actions` 連到這個 function；在 Muse 平台（`/spaces/v2/…` 路徑）才用平台的 `./actions`，兩邊通訊格式相同（`{action, args}` → `{data}`）。`vercel.json` 另保留 `/actions` → `/api/actions` 的 rewrite 作為後備，建置指令與輸出目錄都設定好了。
 - **資料庫**：改連外部 Postgres（建議 Neon 免費版），連線字串只從環境變數 `DATABASE_URL` 讀，程式碼裡沒有任何連線字串。資料表結構與現有完全相同（`vercel/schema.sql`：applications、practice_progress、admin_sessions），現有 15 筆申請與功課記錄可整批搬移（第 5 步）。
 - **部署完成後**會得到公開 HTTPS 網址 `https://<專案名稱>.vercel.app`，這個網址就是之後要填進 LIFF 的 Endpoint URL。
 

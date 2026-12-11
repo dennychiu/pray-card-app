@@ -27,7 +27,7 @@ import {
   getDb,
   practiceProgress,
   type CardType,
-} from "./db";
+} from "./db.js";
 
 const practiceProgressShape = z.object({
   id: z.number(),
