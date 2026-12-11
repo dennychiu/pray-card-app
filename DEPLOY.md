@@ -2,7 +2,7 @@
 
 本專案已改成可部署到 Vercel 的結構，帳號請自己開、部署請自己按（本文件只帶你一步步做）：
 
-- **前端**：同一個 React 前端，建置輸出 `client/dist`，由 Vercel 當靜態網站供應。
+- **前端**：同一個 React 前端，Vercel 以專用腳本 `client/build.vercel.mjs` 建置（SDK 的 buildClient 只准 Muse 平台呼叫，無法在 Vercel 上跑；本腳本以相同的 Bun.build 設定自行打包），輸出 `client/dist`，由 Vercel 當靜態網站供應。Muse 平台版仍走原來的 `client/build.mjs`，功能不受影響。
 - **後端**：`api/actions.ts` 是 Vercel Serverless Function。前端（`client/src/api.ts`）會依所在路徑判斷環境：在 Vercel（根目錄）直接呼叫 POST `/api/actions` 連到這個 function；在 Muse 平台（`/spaces/v2/…` 路徑）才用平台的 `./actions`，兩邊通訊格式相同（`{action, args}` → `{data}`）。`vercel.json` 另保留 `/actions` → `/api/actions` 的 rewrite 作為後備，建置指令與輸出目錄都設定好了。
 - **資料庫**：改連外部 Postgres（建議 Neon 免費版），連線字串只從環境變數 `DATABASE_URL` 讀，程式碼裡沒有任何連線字串。資料表結構與現有完全相同（`vercel/schema.sql`：applications、practice_progress、admin_sessions），現有 15 筆申請與功課記錄可整批搬移（第 5 步）。
 - **部署完成後**會得到公開 HTTPS 網址 `https://<專案名稱>.vercel.app`，這個網址就是之後要填進 LIFF 的 Endpoint URL。
@@ -25,7 +25,7 @@
 
 1. 在 GitHub 建一個新的 repository（建議設 Private）。
 2. 把本專案整個資料夾 push 上去。本專案已附 `.gitignore`：`node_modules`、建置產物、`.env.local`、`app.db`、之後產生的 `vercel/data-inserts.sql`（含居士資料）都不會被 commit，請勿手動強制加入。
-3. 注意：`vendor/space-sdk.tgz` 是刻意收進專案的（前端建置需要它，Vercel 上沒有 Muse 平台的路徑），要正常 commit，不要刪。
+3. 注意：`vendor/space-sdk/` 是刻意收進專案的 SDK 目錄版（前端建置需要它，Vercel 上沒有 Muse 平台的路徑），要整個資料夾正常 commit，不要刪。早期用的是單一壓縮檔 `vendor/space-sdk.tgz`，但 Vercel 建置時 `bun install` 解壓該壓縮檔失敗（ENOENT），2026-12-11 已改為目錄版，安裝時不再解壓任何壓縮檔；目錄內已裁掉本站用不到的 PDF 元件資產（dist/pdfjs-assets），其餘皆為原始 SDK 檔案。
 
 ## 第 2 步：在 Neon 建立資料庫
 
@@ -92,6 +92,7 @@
 
 ## 常見問題
 
+- **建置日誌出現 `error: ENOENT extracting tarball from @hatch/space-sdk`**：這是舊版用壓縮檔供應 SDK 時的錯誤，2026-12-11 已改為目錄版（`vendor/space-sdk/`）並更新 `bun.lock`。確認 GitHub 上的程式碼已換成新版（vendor 底下是資料夾、不是 .tgz 檔）後，直接 Redeploy 即可。
 - **打開網站送出申請出現「資料庫尚未設定」**：`DATABASE_URL` 沒設或設錯環境（要勾 Production），設好後 Redeploy。
 - **第一個請求比較慢**：Neon 免費版閒置休眠喚醒中，再試一次即可。
 - **想綁自己的網域**：Vercel 專案 Settings → Domains 可加自訂網域（免費、自動 HTTPS）；綁好後 LIFF 的 Endpoint URL 改填自訂網域即可。
