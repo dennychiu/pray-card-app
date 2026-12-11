@@ -49,6 +49,20 @@ async function handleRequest(req: Request): Promise<Response> {
     const data = await handleAction(action, payload.args ?? {});
     return json(200, { data });
   } catch (err) {
+    // 【暫時診斷・僅驗證分支】args 帶 __debug 時回傳遮罩後的原始錯誤，查完即移除。
+    if ((payload.args as { __debug?: unknown } | null)?.__debug === true) {
+      const mask = (s: string) =>
+        s
+          .replace(/postgres(?:ql)?:\/\/\S+/gi, "[conn]")
+          .replace(/password=\S+/gi, "password=***")
+          .slice(0, 400);
+      const e = err as Error & { cause?: unknown };
+      const cause =
+        e?.cause instanceof Error ? `${e.cause.name}: ${mask(e.cause.message)}` : String(e?.cause ?? "");
+      return json(400, {
+        error: `DEBUG ${e?.name ?? "?"}: ${mask(e?.message ?? String(err))} | cause: ${cause}`,
+      });
+    }
     if (err instanceof ZodError) {
       // 與 Muse 平台版相同的格式：前端會逐欄顯示 schema 的中文訊息。
       return json(400, { error: `invalid args: ${JSON.stringify(err.issues)}` });
