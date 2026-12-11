@@ -96,6 +96,7 @@
 
 - **建置日誌出現 `error: ENOENT extracting tarball from @hatch/space-sdk`**：這是舊版用壓縮檔供應 SDK 時的錯誤，2026-12-11 已改為目錄版（`vendor/space-sdk/`）並更新 `bun.lock`。確認 GitHub 上的程式碼已換成新版（vendor 底下是資料夾、不是 .tgz 檔）後，直接 Redeploy 即可。
 - **打開網站送出申請出現「資料庫尚未設定」**：`DATABASE_URL` 沒設或設錯環境（要勾 Production），設好後 Redeploy。
+- **送出申請出現「資料庫設定格式不正確」**：`DATABASE_URL` 的值不是連線字串本身——常見是誤貼成 Neon 的 CLI 指令或其他文字（2026-12-11 實際發生過：值被貼成 `neon init -y --org-id …` 指令，網站所有查 DB 的動作都失敗）。到 Neon 主控台該專案的 **Connection Details**，勾 **Pooled connection**，複製 `postgresql://…-pooler.…neon.tech/…?sslmode=require` 整串貼回 Vercel 的 `DATABASE_URL`（Production＋Preview 都要），再 Redeploy。
 - **第一個請求比較慢**：Neon 免費版閒置休眠喚醒中，再試一次即可。
 - **想綁自己的網域**：Vercel 專案 Settings → Domains 可加自訂網域（免費、自動 HTTPS）；綁好後 LIFF 的 Endpoint URL 改填自訂網域即可。
 - **Supabase 也可以**：若改用 Supabase，把 `DATABASE_URL` 換成 Supabase 的 pooled 連線字串（Transaction pooler，port 6543）即可，`vercel/schema.sql` 照樣在 Supabase 的 SQL Editor 執行；程式碼不用改。
