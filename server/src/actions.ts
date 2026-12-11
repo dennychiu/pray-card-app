@@ -156,6 +156,21 @@ function taipeiLunarDateLabel(now = new Date()): string {
   return `農曆${Math.abs(lunar.getMonth())}月${lunar.getDayInChinese()}`;
 }
 
+/**
+ * 台北時區的日期（YYYY-MM-DD）：功課完成日期用送件當天，與農曆日期
+ * 同一個送件日期基準（同一個 submittedAt 換算），不另外取時間。
+ */
+function taipeiDateISO(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
 /* ---------------- 授權：管理員 LINE 登入與工作階段 ---------------- */
 
 const ADMIN_UNAUTHORIZED_MSG =
@@ -370,7 +385,7 @@ export const Actions = {
   }),
 
   submitApplication: defineAction({
-    description: "送出一筆祈福卡申請（不蒐集聯絡方式；功課可複選、至少一項），寫入資料庫並回傳專屬申請編號；隨機款式卡片會在此抽選一款，生日祈福卡會在此換算受理日的農曆日期，懺悔法門僅每月 1–10 日受理；地藏王菩薩卡另需自由填寫功課期間天數。",
+    description: "送出一筆祈福卡申請（不蒐集聯絡方式；功課可複選、至少一項），寫入資料庫並回傳專屬申請編號；隨機款式卡片會在此抽選一款，生日祈福卡會在此換算受理日的農曆日期，懺悔法門僅每月 1–10 日受理；地藏王菩薩卡另需自由填寫功課期間天數。功課默認居士已經完成，送出即自動記錄為已完成（完成日期為送件當天），不需打勾。",
     request: z.object({
       applicantName: z.string().trim().min(1, "請填寫申請人稱呼").max(30),
       applicantRelation: z.enum(schema.APPLICANT_RELATIONS),
@@ -433,7 +448,10 @@ export const Actions = {
       const variant = schema.RANDOM_CARD_TYPES.includes(args.cardType)
         ? Math.floor(Math.random() * 3) + 1
         : null;
-      const lunarDate = args.cardType === "birthday" ? taipeiLunarDateLabel() : null;
+      // 送件時刻只取一次：農曆日期與功課完成日期共用同一個送件日期基準。
+      const submittedAt = new Date();
+      const lunarDate =
+        args.cardType === "birthday" ? taipeiLunarDateLabel(submittedAt) : null;
       const db = ctx.db<typeof schema>();
       const [inserted] = await db
         .insert(schema.applications)
@@ -458,15 +476,18 @@ export const Actions = {
         .update(schema.applications)
         .set({ code })
         .where(eq(schema.applications.id, inserted.id));
-      // 依所選功課自動建檔功課記錄（每項一列，未完成、無日期），以申請編號為鍵。
+      // 依所選功課自動建檔功課記錄（每項一列），以申請編號為鍵。
+      // 功課默認居士已經完成：送出申請就直接標記已完成，完成日期為
+      // 送件當天（台北時區，與農曆日期同一基準），不用再打勾回報。
       const items = practiceItemsFor(args.cardType, practices);
       if (items.length > 0) {
+        const completedDate = taipeiDateISO(submittedAt);
         await db.insert(schema.practiceProgress).values(
           items.map((practice) => ({
             applicationCode: code,
             practice,
-            completed: false,
-            completedDate: null,
+            completed: true,
+            completedDate,
           })),
         );
       }
@@ -718,7 +739,7 @@ export const Actions = {
   }),
 
   updatePracticeProgress: defineAction({
-    description: "更新一筆功課記錄的完成狀態與完成日期（只記完成打勾與日期，不記遍數）。居士在查詢頁以申請編號回報自己那一筆；管理員在後台更新時須另帶有效的工作階段 token 並通過授權驗證。兩種路徑都以申請編號＋記錄 id 驗證歸屬，只能改到該編號的那一筆。",
+    description: "更新一筆功課記錄的完成狀態與完成日期（修正用；功課送出申請時已自動記錄為已完成，查詢頁與後台不再提供打勾操作）。以申請編號＋記錄 id 驗證歸屬，只能改到該編號的那一筆；管理員路徑須另帶有效的工作階段 token 並通過授權驗證。",
     request: z.object({
       code: z.string().trim().min(1, "請輸入申請編號").max(60),
       progressId: z.number().int().positive(),

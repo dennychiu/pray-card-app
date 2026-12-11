@@ -132,9 +132,12 @@ export const applications = sqliteTable("applications", {
 
 /**
  * 功課記錄：每筆申請的每個功課項目一列，只記「是否完成」與「完成日期」，
- * 不記遍數、不記次數。以申請編號（application_code）為鍵，管理員後台與
- * 居士查詢頁共用同一批記錄；未來串接 LINE LIFF 時，居士登入綁定
- * applications.line_user_id 後，「我的申請」以申請編號即可接上同一筆記錄。
+ * 不記遍數、不記次數。功課默認居士已經完成：送出申請時即建列並標記
+ * 已完成，完成日期為送件當天（台北時區），居士與管理員都不用打勾；
+ * 後台統計與小秘書因此直接以全部完成計算。以申請編號
+ * （application_code）為鍵，管理員後台與居士查詢頁共用同一批記錄；
+ * 未來串接 LINE LIFF 時，居士登入綁定 applications.line_user_id 後，
+ * 「我的申請」以申請編號即可接上同一筆記錄。
  * 地藏王菩薩卡的功課固定為「滅定業真言」一項（applications.practices 存的
  * 是迴向方式，不是功課本體）；懺悔法門沒有功課，不建列。
  */
@@ -145,7 +148,7 @@ export const practiceProgress = sqliteTable("practice_progress", {
   /** 功課項目名稱，如「地藏經一部」。 */
   practice: text("practice").notNull(),
   completed: integer("completed", { mode: "boolean" }).notNull().default(false),
-  /** 完成日期（YYYY-MM-DD，居士／管理員填寫）；未完成時為 null。 */
+  /** 完成日期（YYYY-MM-DD）：送出申請當天（台北時區）自動記錄；舊資料補標時用該筆申請的送件日期。 */
   completedDate: text("completed_date"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -160,8 +163,8 @@ export const practiceProgress = sqliteTable("practice_progress", {
  * ADMIN_LINE_USER_IDS 授權清單通過後，才建立一列。資料庫只存 token 的
  * SHA-256 雜湊（原始 token 只回傳給管理員的瀏覽器），後台每個管理
  * action 都先以 token 雜湊查本表並檢查未過期，才放行讀寫全部資料。
- * 登出或過期即刪除／失效。居士不建立工作階段：居士以申請編號查詢、
- * 回報自己那一筆的功課，不經過本表。
+ * 登出或過期即刪除／失效。居士不建立工作階段：居士以申請編號查詢
+ * 自己那一筆申請與功課記錄，不經過本表。
  */
 export const adminSessions = sqliteTable("admin_sessions", {
   id: integer("id").primaryKey({ autoIncrement: true }),

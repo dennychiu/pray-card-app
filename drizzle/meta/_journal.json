@@ -57,6 +57,13 @@
       "when": 1796964997299,
       "tag": "0008_admin_sessions_for_line_login",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796977613990,
+      "tag": "0009_backfill_practice_progress_completed",
+      "breakpoints": true
     }
   ]
 }

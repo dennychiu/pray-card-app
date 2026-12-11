@@ -174,6 +174,21 @@ function taipeiLunarDateLabel(now = new Date()): string {
   return `農曆${Math.abs(lunar.getMonth())}月${lunar.getDayInChinese()}`;
 }
 
+/**
+ * 台北時區的日期（YYYY-MM-DD）：功課完成日期用送件當天，與農曆日期
+ * 同一個送件日期基準（同一個 submittedAt 換算），不另外取時間。
+ */
+function taipeiDateISO(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
 /* ---------------- 授權：管理員 LINE 登入與工作階段 ---------------- */
 
 const ADMIN_UNAUTHORIZED_MSG =
@@ -388,7 +403,10 @@ const handlers = {
     const variant = RANDOM_CARD_TYPES.includes(args.cardType)
       ? Math.floor(Math.random() * 3) + 1
       : null;
-    const lunarDate = args.cardType === "birthday" ? taipeiLunarDateLabel() : null;
+    // 送件時刻只取一次：農曆日期與功課完成日期共用同一個送件日期基準。
+    const submittedAt = new Date();
+    const lunarDate =
+      args.cardType === "birthday" ? taipeiLunarDateLabel(submittedAt) : null;
     const db = getDb();
     // Neon HTTP 驅動不支援多語句交易：先以暫時編號建檔，再以流水號組成正式
     // 申請編號（與平台版相同作法）；功課記錄接著以正式編號建列。
@@ -412,15 +430,18 @@ const handlers = {
     const now = new Date();
     const code = `QF-${now.getFullYear()}-${String(inserted.id).padStart(4, "0")}`;
     await db.update(applications).set({ code }).where(eq(applications.id, inserted.id));
-    // 依所選功課自動建檔功課記錄（每項一列，未完成、無日期），以申請編號為鍵。
+    // 依所選功課自動建檔功課記錄（每項一列），以申請編號為鍵。
+    // 功課默認居士已經完成：送出申請就直接標記已完成，完成日期為
+    // 送件當天（台北時區，與農曆日期同一基準），不用再打勾回報。
     const items = practiceItemsFor(args.cardType, practices);
     if (items.length > 0) {
+      const completedDate = taipeiDateISO(submittedAt);
       await db.insert(practiceProgress).values(
         items.map((practice) => ({
           applicationCode: code,
           practice,
-          completed: false,
-          completedDate: null,
+          completed: true,
+          completedDate,
         })),
       );
     }

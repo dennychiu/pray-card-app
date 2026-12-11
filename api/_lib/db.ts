@@ -144,7 +144,9 @@ export const applications = pgTable("applications", {
 
 /**
  * 功課記錄：每筆申請的每個功課項目一列，只記「是否完成」與「完成日期」，
- * 不記遍數、不記次數。以申請編號（application_code）為鍵。
+ * 不記遍數、不記次數。功課默認居士已經完成：送出申請時即建列並標記
+ * 已完成，完成日期為送件當天（台北時區），不用打勾。以申請編號
+ * （application_code）為鍵。
  */
 export const practiceProgress = pgTable("practice_progress", {
   id: serial("id").primaryKey(),
@@ -153,7 +155,7 @@ export const practiceProgress = pgTable("practice_progress", {
   /** 功課項目名稱，如「地藏經一部」。 */
   practice: text("practice").notNull(),
   completed: boolean("completed").notNull().default(false),
-  /** 完成日期（YYYY-MM-DD，居士／管理員填寫）；未完成時為 null。 */
+  /** 完成日期（YYYY-MM-DD）：送出申請當天（台北時區）自動記錄；舊資料補標時用該筆申請的送件日期。 */
   completedDate: text("completed_date"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
     .notNull()

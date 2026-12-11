@@ -1489,107 +1489,12 @@ function ApplySection({ onSubmitted }: { onSubmitted: () => void }) {
 
 /* ---------------- 功課記錄 ---------------- */
 
-type PracticeProgressItem = Application["progress"][number];
-
-function todayISODate(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-function PracticeProgressRow({
-  code,
-  item,
-  adminToken,
-  onSaved,
-  onError,
-}: {
-  code: string;
-  item: PracticeProgressItem;
-  /** 管理員後台使用時帶入工作階段 token（伺服器會驗證授權）；居士查詢頁不帶。 */
-  adminToken?: string | null;
-  onSaved?: () => void;
-  onError: (message: string) => void;
-}) {
-  const [dateStr, setDateStr] = useState(item.completedDate ?? "");
-
-  const update = useMutation({
-    mutationFn: async (args: { completed: boolean; completedDate: string | null }) =>
-      await api.updatePracticeProgress({ code, progressId: item.id, adminToken: adminToken ?? null, ...args }),
-    onSuccess: () => onSaved?.(),
-    onError: () => onError("功課記錄更新失敗，請再試一次。"),
-  });
-
-  const toggle = (checked: boolean) => {
-    if (checked) {
-      const date = dateStr || todayISODate();
-      setDateStr(date);
-      update.mutate({ completed: true, completedDate: date });
-    } else {
-      setDateStr("");
-      update.mutate({ completed: false, completedDate: null });
-    }
-  };
-
-  const commitDate = (value: string) => {
-    setDateStr(value);
-    if (item.completed && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      update.mutate({ completed: true, completedDate: value });
-    }
-  };
-
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
-      <label className="flex min-w-0 flex-1 items-center gap-2.5">
-        <input
-          type="checkbox"
-          checked={item.completed}
-          disabled={update.isPending}
-          onChange={(e) => toggle(e.target.checked)}
-          aria-label={`功課「${item.practice}」已完成`}
-          className="h-5 w-5 shrink-0 accent-[#a87c22]"
-        />
-        <span
-          className={`text-sm leading-snug ${
-            item.completed ? "text-[var(--dim)] line-through decoration-[var(--gold)]" : "text-[var(--text)]"
-          }`}
-        >
-          {item.practice}
-        </span>
-      </label>
-      <label className="flex items-center gap-2 text-xs text-[var(--dim)]">
-        完成日期
-        <input
-          type="date"
-          value={dateStr}
-          disabled={update.isPending}
-          onChange={(e) => commitDate(e.target.value)}
-          aria-label={`功課「${item.practice}」的完成日期`}
-          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--text)] focus:border-[var(--gold)] focus:outline-none disabled:opacity-60"
-        />
-      </label>
-      {item.completed && (
-        <span className="text-xs font-medium text-[var(--gold)]">已完成</span>
-      )}
-    </li>
-  );
-}
-
 /**
- * 功課清單：每項功課一列，只有完成打勾與完成日期（不記遍數）。
- * 管理員後台（帶工作階段 token，伺服器驗證授權）與居士查詢頁（以申請編號
- * 回報自己那一筆）共用同一批以申請編號為鍵的記錄。
+ * 功課清單（唯讀顯示）：功課默認居士已經完成，送出申請時就自動記錄為
+ * 已完成、完成日期為送件當天，不用打勾回報。管理員後台與居士查詢頁
+ * 共用同一批以申請編號為鍵的記錄，直接顯示已完成與完成日期。
  */
-function PracticeProgressList({
-  app,
-  adminToken,
-  onSaved,
-}: {
-  app: Application;
-  adminToken?: string | null;
-  onSaved?: () => void;
-}) {
-  const [failMsg, setFailMsg] = useState("");
+function PracticeProgressList({ app }: { app: Application }) {
   if (app.progress.length === 0) return null;
   const doneCount = app.progress.filter((p) => p.completed).length;
   return (
@@ -1597,29 +1502,35 @@ function PracticeProgressList({
       <p className="text-sm font-medium">
         功課記錄
         <span className="ml-2 text-xs font-normal text-[var(--dim)]">
-          已完成 {doneCount} / {app.progress.length} 項 · 完成後打勾並填完成日期即可，不需記遍數
+          已完成 {doneCount} / {app.progress.length} 項 · 送出申請時自動記錄為已完成，不需打勾
         </span>
       </p>
       <ul className="mt-1 divide-y divide-[var(--border)]">
         {app.progress.map((item) => (
-          <PracticeProgressRow
-            key={item.id}
-            code={app.code}
-            item={item}
-            adminToken={adminToken}
-            onSaved={() => {
-              setFailMsg("");
-              onSaved?.();
-            }}
-            onError={setFailMsg}
-          />
+          <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+            <span
+              aria-hidden="true"
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                item.completed
+                  ? "bg-[var(--gold)] text-[#241a12]"
+                  : "border border-[var(--border)] text-[var(--dim)]"
+              }`}
+            >
+              {item.completed ? "✓" : ""}
+            </span>
+            <span className="min-w-0 flex-1 text-sm leading-snug text-[var(--text)]">
+              {item.practice}
+            </span>
+            {item.completed ? (
+              <span className="text-xs font-medium text-[var(--gold)]">
+                已完成{item.completedDate ? ` · ${item.completedDate}` : ""}
+              </span>
+            ) : (
+              <span className="text-xs text-[var(--dim)]">未完成</span>
+            )}
+          </li>
         ))}
       </ul>
-      {failMsg && (
-        <p role="alert" className="mt-1 text-sm text-[#b23a24]">
-          {failMsg}
-        </p>
-      )}
     </div>
   );
 }
@@ -1736,17 +1647,7 @@ function LookupSection() {
                 {practiceDurationText(app.practiceDurationDays)}
               </p>
             )}
-            {app.progress.length > 0 && (
-              <p className="mt-3 text-center text-xs text-[var(--dim)]">
-                做完功課後，可以在下方自行打勾回報完成，並填上完成日期。
-              </p>
-            )}
-            <PracticeProgressList
-              app={app}
-              onSaved={() => {
-                if (keyword.trim()) lookup.mutate(keyword.trim());
-              }}
-            />
+            <PracticeProgressList app={app} />
             <p className="mt-3 text-center text-xs text-[var(--dim)]">
               申請時間：{formatDate(app.created_at)}
             </p>
@@ -1870,7 +1771,7 @@ function SecretarySection({ adminToken, onBack }: { adminToken: string; onBack: 
         </button>
         <div>
           <h2 className="font-serif-tc text-xl font-bold leading-snug">小秘書 · 功課統計</h2>
-          <p className="text-xs text-[var(--dim)]">專門看居士功課進度，與申請清單分開，方便追蹤未完成項目。</p>
+          <p className="text-xs text-[var(--dim)]">專門看居士功課完成情況，與申請清單分開。功課送出申請時即自動記錄為已完成。</p>
         </div>
       </div>
 
@@ -2640,13 +2541,6 @@ function ManageSection() {
             {app.lunarDate && (
               <p className="mt-1 text-xs text-[var(--dim)]">辦理日期：{displayLunarDate(app.lunarDate)}</p>
             )}
-            {app.progress.length > 0 &&
-              app.progress.every((p) => p.completed) &&
-              app.status !== "completed" && (
-                <p className="mt-2 rounded-[8px] bg-[var(--surface-2)] px-3 py-2 text-sm font-medium text-[var(--gold)]">
-                  功課已全部完成，可視需要將狀態改為「已完成祈福」（不會自動變更，由您決定）。
-                </p>
-              )}
             {app.progress.length > 0 && (
               <div className="mt-2">
                 <button
@@ -2658,17 +2552,7 @@ function ManageSection() {
                   {expandedId === app.id ? "收起功課記錄" : "展開功課記錄"}
                   {`（已完成 ${app.progress.filter((p) => p.completed).length} / ${app.progress.length}）`}
                 </button>
-                {expandedId === app.id && (
-                  <PracticeProgressList
-                    app={app}
-                    adminToken={adminToken}
-                    onSaved={() => {
-                      queryClient.invalidateQueries({ queryKey: ["applications"] });
-                      queryClient.invalidateQueries({ queryKey: ["adminStats"] });
-                      queryClient.invalidateQueries({ queryKey: ["practiceStats"] });
-                    }}
-                  />
-                )}
+                {expandedId === app.id && <PracticeProgressList app={app} />}
               </div>
             )}
             <div className="mt-2.5 flex flex-wrap items-center gap-2">

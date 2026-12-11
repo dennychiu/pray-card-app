@@ -94,6 +94,12 @@
 
 把改好的程式碼 push 到 GitHub 的 main 分支，Vercel 會自動重新建置部署，不需手動操作。環境變數有改，一樣要 Redeploy 才生效。
 
+### 功課默認已完成（2026-12-11 變更）
+
+功課統計改為默認居士已經完成：送出申請時，每筆功課記錄直接標記已完成、完成日期為送件當天（台北時區），居士與管理員都不用打勾；查詢頁與後台申請清單直接顯示功課已完成與完成日期，後台統計與小秘書照常顯示（全部完成），未完成居士清單為空。
+
+已上線的 Neon 資料庫還要補標「已經存在」的功課記錄：在 Neon SQL Editor 執行 `vercel/schema.sql` 檔尾的 UPDATE 一次（或整檔重跑，該句冪等），完成日期會用該筆申請的送件日期。Muse 平台版的既有記錄由 migration `drizzle/0009_backfill_practice_progress_completed.sql` 自動補標，不需手動處理。
+
 ## 常見問題
 
 - **建置日誌出現 `error: ENOENT extracting tarball from @hatch/space-sdk`**：這是舊版用壓縮檔供應 SDK 時的錯誤，2026-12-11 已改為目錄版（`vendor/space-sdk/`）並更新 `bun.lock`。確認 GitHub 上的程式碼已換成新版（vendor 底下是資料夾、不是 .tgz 檔）後，直接 Redeploy 即可。

@@ -18,7 +18,7 @@ No external data sources: the artifact is populated by user input and its own ac
 
 ## 授權結構：居士只看自己的、管理員 LINE 登入看全部（2026-12-11 新增）
 
-- 權限模型：居士（未登入）只能以申請編號查到自己那一筆、回報該筆的功課，不能列出全部、不能看統計／小秘書／匯出。管理員可看全部（申請清單、後台統計、小秘書、匯出 Excel、改狀態、管理員改功課），且伺服器端逐一驗證，不是只靠前端隱藏。
+- 權限模型：居士（未登入）只能以申請編號查到自己那一筆（含功課記錄唯讀顯示），不能列出全部、不能看統計／小秘書／匯出。管理員可看全部（申請清單、後台統計、小秘書、匯出 Excel、改狀態），且伺服器端逐一驗證，不是只靠前端隱藏。
 - 伺服器把關：`listApplications`、`getAdminStats`、`getPracticeStats`、`exportApplications`、`updateStatus` 都必填 `adminToken` 並先呼叫 `requireAdmin`（查工作階段＋未過期）才放行；`updatePracticeProgress` 帶 adminToken 時（後台路徑）同樣先驗證，不帶時是居士路徑——以申請編號＋記錄 id 驗證歸屬，只能改該編號的那一筆。`lookupApplications` 維持只回傳該編號的一筆。
 - 管理員登入＝LINE 登入（等 LIFF）：`verifyLineAdmin` 向 LINE 官方端點 `https://api.line.me/oauth2/v2.1/verify` 驗證 ID Token（iss、aud＝Channel ID、exp），再比對 `server/src/schema.ts` 的 `ADMIN_LINE_USER_IDS` 授權清單，通過才建立工作階段。通過後發給隨機 token，資料庫 `admin_sessions` 表（migration 0008）只存 SHA-256 雜湊、LINE userId、顯示名稱與到期時間（7 天）；`adminSessionStatus` 查效期、`adminLogout` 刪除工作階段。
 - 尚未接通（誠實狀態）：`LINE_CHANNEL_ID` 目前為 null、`ADMIN_LINE_USER_IDS` 為空清單——使用者之後才提供 LIFF ID、Channel ID 與授權管理員的 LINE userId，在那之前沒有任何人能登入後台。管理頁改為登入閘門：未授權只顯示登入區與「LINE 登入尚未接通」狀態（`getAuthConfig` 回傳 liffReady／adminCount），不載入也不顯示任何後台資料；Channel ID 設定後，登入區改為 ID Token 驗證表單（LIFF 頁面日後自動帶入憑證亦走同一支 action）。
@@ -39,7 +39,8 @@ No external data sources: the artifact is populated by user input and its own ac
 
 - 新表 `practice_progress`（migration 0006）：每筆申請的每個功課項目一列，欄位只有完成打勾（completed）與完成日期（completed_date，YYYY-MM-DD），不記遍數／次數。以申請編號 `application_code` 為鍵，管理員後台與居士查詢頁共用同一批記錄（action `updatePracticeProgress` 以編號＋記錄 id 驗證歸屬）。
 - 建檔時機：送出申請時依所選功課自動建列（地藏王菩薩卡功課固定為「滅定業真言」一項，其 practices 存的是迴向方式；懺悔法門無功課不建列）；既有申請由 migration 0006 以 `json_each(practices)` 回填為未開始（completed=0、日期 NULL），不改寫既有申請的功課清單、編號、款式、農曆日期與狀態。
-- 三階段狀態維持管理員手動切換；功課全數完成時僅在管理頁顯示提示，不自動推進狀態。
+- 三階段狀態維持管理員手動切換，不因功課完成自動推進。
+- 2026-12-11 變更（使用者指定）：功課統計默認居士已經完成——送出申請時建列即標記 completed=1、completed_date 為送件當天（台北時區，與生日卡農曆日期同一個送件時刻換算）；既有記錄由 migration 0009 補標已完成（完成日期統一用該筆申請送件日期），Vercel/Neon 版對應 SQL 在 `vercel/schema.sql` 檔尾（冪等，需在 Neon SQL Editor 執行一次）。查詢頁與後台申請清單移除打勾操作，改唯讀顯示已完成與完成日期；後台統計、小秘書照常（全部完成、未完成清單為空）。`updatePracticeProgress` action 保留作修正用，UI 不再呼叫。
 - LINE LIFF 預留：applications 新增 `line_user_id` 欄位（migration 0006），目前一律 NULL、不蒐集任何聯絡方式；日後居士以 LINE 登入綁定後寫入，「我的申請」可用它撈出申請，再以申請編號接上同一批功課記錄。
 
 ## User-supplied card artwork (2026-12-10)
