@@ -1,0 +1,13 @@
+# 相依套件與建置產物（Vercel 部署時會自動 install / build，不用 commit）
+node_modules/
+client/dist/
+client/dist-cvm/
+server/dist/
+
+# 秘密與本機設定：連線字串只放 Vercel 環境變數，絕不 commit
+.env.local
+.env*.local
+
+# Muse 平台版的本機資料庫與搬移產生的資料檔（含居士申請內容，不要上傳 GitHub）
+app.db
+vercel/data-inserts.sql
