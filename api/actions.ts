@@ -11,6 +11,14 @@
  * - 其他錯誤：HTTP 400，JSON { error: "<可讀訊息>" }
  *
  * 資料庫連線只從環境變數 DATABASE_URL 讀取（見 api/_lib/db.ts）。
+ *
+ * ⚠️ 匯出方式（2026-12-11 超時事故後修正）：本檔案只用「具名 HTTP 方法
+ * 匯出」（export async function POST…），不要改回 export default。
+ * Vercel 的 Node 執行環境把 default export 一律當成 Node 風格的
+ * (req, res) => void handler：函式回傳的 Response 會被忽略、res 又從未
+ * 被寫入，請求就一路等到 30 秒 Runtime Timeout（runtime log 會警告
+ * 「default export returned a Response」）。具名 POST/GET 匯出才會走
+ * Web 標準 handler 路徑，(req: Request) => Response 的回傳值才算數。
  */
 import { ZodError } from "zod";
 // 相對 import 一律帶 .js 副檔名：Vercel 以 Node ESM 執行編譯後的
@@ -26,10 +34,7 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-export default async function handler(req: Request): Promise<Response> {
-  if (req.method !== "POST") {
-    return json(405, { error: "只接受 POST 請求。" });
-  }
+async function handleRequest(req: Request): Promise<Response> {
   let payload: { action?: unknown; args?: unknown };
   try {
     payload = (await req.json()) as typeof payload;
@@ -58,4 +63,14 @@ export default async function handler(req: Request): Promise<Response> {
         : message;
     return json(400, { error: safe });
   }
+}
+
+/** 前端所有動作都走 POST；Vercel 以具名匯出辨識 Web 標準 handler 並採用回傳的 Response。 */
+export async function POST(req: Request): Promise<Response> {
+  return handleRequest(req);
+}
+
+/** GET 不執行任何動作，直接回 405 JSON（避免非 POST 請求落到未定義行為）。 */
+export async function GET(): Promise<Response> {
+  return json(405, { error: "只接受 POST 請求。" });
 }

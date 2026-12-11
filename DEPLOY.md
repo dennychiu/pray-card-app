@@ -3,7 +3,9 @@
 本專案已改成可部署到 Vercel 的結構，帳號請自己開、部署請自己按（本文件只帶你一步步做）：
 
 - **前端**：同一個 React 前端，Vercel 以專用腳本 `client/build.vercel.mjs` 建置（SDK 的 buildClient 只准 Muse 平台呼叫，無法在 Vercel 上跑；本腳本以相同的 Bun.build 設定自行打包），輸出 `client/dist`，由 Vercel 當靜態網站供應。Muse 平台版仍走原來的 `client/build.mjs`，功能不受影響。
-- **後端**：`api/actions.ts` 是 Vercel Serverless Function。注意：`api/` 內的相對 import 一律要帶 `.js` 副檔名（`./_lib/handlers.js`、`./db.js`）——Vercel 以 Node ESM 執行編譯後的 JS，無副檔名會在載入時 `ERR_MODULE_NOT_FOUND`、整個 function 回 500（2026-12-11 首次部署就踩到，已修復並以本機 Node 實測載入＋呼叫通過）。前端（`client/src/api.ts`）會依所在路徑判斷環境：在 Vercel（根目錄）直接呼叫 POST `/api/actions` 連到這個 function；在 Muse 平台（`/spaces/v2/…` 路徑）才用平台的 `./actions`，兩邊通訊格式相同（`{action, args}` → `{data}`）。`vercel.json` 另保留 `/actions` → `/api/actions` 的 rewrite 作為後備，建置指令與輸出目錄都設定好了。
+- **後端**：`api/actions.ts` 是 Vercel Serverless Function，有兩個載入層級的坑都踩過、勿重蹈：
+  1. `api/` 內的相對 import 一律要帶 `.js` 副檔名（`./_lib/handlers.js`、`./db.js`）——Vercel 以 Node ESM 執行編譯後的 JS，無副檔名會在載入時 `ERR_MODULE_NOT_FOUND`、整個 function 回 500（2026-12-11 首次部署就踩到，已修復）。
+  2. `api/actions.ts` 只能用**具名 HTTP 方法匯出**（`export async function POST(req: Request)`），**絕對不要用 `export default`**——Vercel 的 Node 執行環境把 default export 當成 Node 風格 `(req, res) => void` handler，函式回傳的 `Response` 會被忽略、res 又沒被寫入，請求會一路等到 30 秒 Runtime Timeout（runtime log 警告「default export returned a Response」；2026-12-11 第二次部署就踩到，已改具名匯出修復）。驗證這類問題不能只在本機 Node 直接呼叫 handler（本機呼叫預設匯出一切正常，測不到簽名被誤判），要用真實 Vercel 部署（或 Vercel 自己的 @vercel/node launcher）送 POST 實測。前端（`client/src/api.ts`）會依所在路徑判斷環境：在 Vercel（根目錄）直接呼叫 POST `/api/actions` 連到這個 function；在 Muse 平台（`/spaces/v2/…` 路徑）才用平台的 `./actions`，兩邊通訊格式相同（`{action, args}` → `{data}`）。`vercel.json` 另保留 `/actions` → `/api/actions` 的 rewrite 作為後備，建置指令與輸出目錄都設定好了。
 - **資料庫**：改連外部 Postgres（建議 Neon 免費版），連線字串只從環境變數 `DATABASE_URL` 讀，程式碼裡沒有任何連線字串。資料表結構與現有完全相同（`vercel/schema.sql`：applications、practice_progress、admin_sessions），現有 15 筆申請與功課記錄可整批搬移（第 5 步）。
 - **部署完成後**會得到公開 HTTPS 網址 `https://<專案名稱>.vercel.app`，這個網址就是之後要填進 LIFF 的 Endpoint URL。
 
@@ -94,6 +96,7 @@
 
 - **建置日誌出現 `error: ENOENT extracting tarball from @hatch/space-sdk`**：這是舊版用壓縮檔供應 SDK 時的錯誤，2026-12-11 已改為目錄版（`vendor/space-sdk/`）並更新 `bun.lock`。確認 GitHub 上的程式碼已換成新版（vendor 底下是資料夾、不是 .tgz 檔）後，直接 Redeploy 即可。
 - **打開網站送出申請出現「資料庫尚未設定」**：`DATABASE_URL` 沒設或設錯環境（要勾 Production），設好後 Redeploy。
+- **送出申請出現「資料庫設定格式不正確」**：`DATABASE_URL` 的值不是連線字串本身——常見是誤貼成 Neon 的 CLI 指令或其他文字（2026-12-11 實際發生過：值被貼成 `neon init -y --org-id …` 指令，網站所有查 DB 的動作都失敗）。到 Neon 主控台該專案的 **Connection Details**，勾 **Pooled connection**，複製 `postgresql://…-pooler.…neon.tech/…?sslmode=require` 整串貼回 Vercel 的 `DATABASE_URL`（Production＋Preview 都要），再 Redeploy。
 - **第一個請求比較慢**：Neon 免費版閒置休眠喚醒中，再試一次即可。
 - **想綁自己的網域**：Vercel 專案 Settings → Domains 可加自訂網域（免費、自動 HTTPS）；綁好後 LIFF 的 Endpoint URL 改填自訂網域即可。
 - **Supabase 也可以**：若改用 Supabase，把 `DATABASE_URL` 換成 Supabase 的 pooled 連線字串（Transaction pooler，port 6543）即可，`vercel/schema.sql` 照樣在 Supabase 的 SQL Editor 執行；程式碼不用改。

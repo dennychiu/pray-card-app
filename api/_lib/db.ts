@@ -192,6 +192,21 @@ export function getDb(): Db {
       "資料庫尚未設定：環境變數 DATABASE_URL 未設定，請在 Vercel 專案的 Settings → Environment Variables 加入 Neon 連線字串後重新部署。",
     );
   }
+  // 格式把關：值必須是 postgresql:// 連線字串本身。若誤貼成其他文字
+  // （例如 Neon CLI 指令或其他說明文字），neon() 只會拋出難懂的
+  // 「not a valid URL」，前端又會被統一遮罩成一般錯誤訊息，無從判斷；
+  // 這裡先驗格式並給可讀的修正指引（不外露設定值本身）。
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:")) {
+    throw new Error(
+      "資料庫設定格式不正確：環境變數 DATABASE_URL 的內容不是 Postgres 連線字串。請到 Vercel 專案 Settings → Environment Variables，把它改成 Neon 主控台 Connection Details 的 pooled 連線字串（postgresql:// 開頭），再重新部署。",
+    );
+  }
   cachedDb = drizzle(neon(url), { schema: pgSchema });
   return cachedDb;
 }
